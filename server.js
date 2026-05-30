@@ -8,8 +8,20 @@ let nextId = 2;
 wss.on("connection", (ws) => {
     let myId = null;
     let myRoom = null;
+    let isRaw = false;
 
-    ws.on("message", (data) => {
+    ws.on("message", (data, isBinary) => {
+        // Raw binary = Godot multiplayer packet, relay it
+        if (isBinary) {
+            if (myRoom && rooms[myRoom]) {
+                for (const peer of rooms[myRoom]) {
+                    if (peer.id !== myId && peer.ws.readyState === WebSocket.OPEN)
+                        peer.ws.send(data, { binary: true });
+                }
+            }
+            return;
+        }
+
         let msg;
         try { msg = JSON.parse(data); } catch { return; }
 
@@ -33,12 +45,6 @@ wss.on("connection", (ws) => {
             broadcast(myRoom, { type: "peer_joined", id: myId }, myId);
             console.log("Peer " + myId + " joined room: " + myRoom);
         }
-        else if (msg.to !== undefined) {
-            relay(myRoom, msg, myId);
-        }
-        else {
-            broadcast(myRoom, msg, myId);
-        }
     });
 
     ws.on("close", () => {
@@ -56,18 +62,6 @@ function broadcast(room, msg, excludeId) {
     for (const peer of rooms[room]) {
         if (peer.id !== excludeId && peer.ws.readyState === WebSocket.OPEN)
             peer.ws.send(str);
-    }
-}
-
-function relay(room, msg, fromId) {
-    if (!rooms[room]) return;
-    msg.from = fromId;
-    const str = JSON.stringify(msg);
-    for (const peer of rooms[room]) {
-        if (peer.id === msg.to && peer.ws.readyState === WebSocket.OPEN) {
-            peer.ws.send(str);
-            return;
-        }
     }
 }
 
